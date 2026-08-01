@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Xem Thời Tiết Việt Nam - Dự Báo Thời Tiết 63 Tỉnh Thành</title>
+    <meta name="description" content="Ứng dụng tra cứu thời tiết trực tuyến thời gian thực cho tất cả 63 tỉnh thành phố Việt Nam. Dự báo nhiệt độ, độ ẩm, chỉ số UV và thời tiết 7 ngày tới.">
+    <meta name="keywords" content="thời tiết việt nam, dự báo thời tiết, thời tiết hà nội, thời tiết tp hcm, thời tiết đà nẵng, nhiệt độ hiện tại">
+    <link rel="stylesheet" href="styles.css?v=3">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌤️</text></svg>">
+</head>
+<body>
+    <!-- Background Ambient Glow Effects -->
+    <div class="bg-ambient-lights">
+        <div class="light-orb light-orb-1"></div>
+        <div class="light-orb light-orb-2"></div>
+    </div>
+
+    <!-- Main Container -->
+    <div class="app-container">
+        <!-- Header & Top Bar -->
+        <header class="app-header">
+            <div class="logo-area">
+                <div class="logo-icon-wrapper">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="brand-title">Thời Tiết Việt Nam</h1>
+                    <p class="brand-subtitle">Tra cứu thời tiết thời gian thực 63 Tỉnh Thành</p>
+                </div>
+            </div>
+
+            <div class="search-filter-wrapper">
+                <!-- Search Box with Autocomplete -->
+                <div class="search-box">
+                    <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                    </svg>
+                    <input type="text" id="search-input" class="search-input" placeholder="Tìm tên tỉnh thành (ví dụ: Hà Nội, Đà Nẵng, Phú Quốc...)" autocomplete="off" />
+                    
+                    <div id="search-dropdown" class="search-results-dropdown"></div>
+                </div>
+
+                <!-- Region Filter Tabs -->
+                <div class="region-tabs">
+                    <button class="region-btn active" data-region="all">Tất cả</button>
+                    <button class="region-btn" data-region="bac-bo">Bắc Bộ</button>
+                    <button class="region-btn" data-region="trung-bo">Trung Bộ</button>
+                    <button class="region-btn" data-region="nam-bo">Nam Bộ</button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content Dashboard -->
+        <main class="dashboard-grid">
+            <!-- Left Side: Main Weather Info & Forecast -->
+            <section class="main-weather-view">
+                <!-- Hero Weather Display -->
+                <div id="hero-weather-container">
+                    <div class="glass-card hero-weather-card skeleton"></div>
+                </div>
+
+                <!-- Hourly Forecast Slider -->
+                <div class="hourly-forecast-container">
+                    <h3 class="section-title">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+                        </svg>
+                        Dự Báo 24 Giờ Tới
+                    </h3>
+                    <div class="hourly-scroll" id="hourly-scroll-list">
+                        <!-- Populated dynamically via app.js -->
+                    </div>
+                </div>
+
+                <!-- Weather Parameters Grid -->
+                <div class="metrics-grid-section">
+                    <h3 class="section-title" style="margin-top: 28px;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+                        </svg>
+                        Chi Tiết Chỉ Số Thời Tiết
+                    </h3>
+                    <div class="metrics-grid" id="metrics-grid-container">
+                        <!-- Populated dynamically via app.js -->
+                    </div>
+                </div>
+            </section>
+
+            <!-- Right Side: 7-Day Forecast & Favorites -->
+            <aside class="sidebar-right">
+                <!-- 7-Day Daily Forecast -->
+                <div class="glass-card">
+                    <h3 class="section-title">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+                        </svg>
+                        Dự Báo 7 Ngày
+                    </h3>
+                    <div class="daily-forecast-list" id="daily-forecast-list">
+                        <!-- Populated dynamically via app.js -->
+                    </div>
+                </div>
+
+                <!-- Favorite Provinces Quick Access -->
+                <div class="glass-card">
+                    <h3 class="section-title">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: #ef4444;">
+                            <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+                        </svg>
+                        Tỉnh Thành Yêu Thích
+                    </h3>
+                    <div id="favorites-list">
+                        <!-- Populated dynamically via app.js -->
+                    </div>
+                </div>
+            </aside>
+        </main>
+
+        <!-- All Provinces Comparison Overview Section -->
+        <section class="provinces-overview-section">
+            <div class="overview-header">
+                <h3 class="section-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+                        <polyline points="2 17 12 22 22 17"/>
+                        <polyline points="2 12 12 17 22 12"/>
+                    </svg>
+                    Thời Tiết 63 Tỉnh Thành Việt Nam
+                </h3>
+                <span style="font-size: 0.85rem; color: var(--text-secondary);">Nhấp vào tỉnh thành để xem chi tiết</span>
+            </div>
+
+            <div class="provinces-grid" id="provinces-grid">
+                <!-- Cards rendered dynamically via app.js -->
+            </div>
+        </section>
+
+        <!-- Footer -->
+        <footer class="app-footer">
+            <p>© 2026 Việt Nam Weather Portal. Dữ liệu thời tiết trực tiếp từ <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo API</a>.</p>
+        </footer>
+    </div>
+
+    <!-- Scripts -->
+    <script src="provinces.js?v=2"></script>
+    <script src="app.js?v=2"></script>
+</body>
+</html>
