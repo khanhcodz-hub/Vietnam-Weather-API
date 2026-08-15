@@ -6,7 +6,7 @@
 // State Management
 // Change this single value after deploying the Flask service. GitHub Pages
 // cannot host the Python backend itself, so it needs the public backend URL.
-const API_BASE_URL = 'http://127.0.0.1:8000';
+const API_BASE_URL = 'https://vietnam-weather-api.onrender.com';
 
 let currentSelectedProvince = null;
 let favoriteProvinces = [];
