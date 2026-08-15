@@ -39,8 +39,17 @@
                         <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
                     </svg>
                     <input type="text" id="search-input" class="search-input" placeholder="Tìm tên tỉnh thành (ví dụ: Hà Nội, Đà Nẵng, Phú Quốc...)" autocomplete="off" />
+                    <button type="button" id="voice-button" class="voice-button" aria-label="Hỏi thời tiết bằng giọng nói" title="Hỏi thời tiết bằng giọng nói">
+                        <span class="voice-button-icon" aria-hidden="true">🎤</span>
+                    </button>
                     
                     <div id="search-dropdown" class="search-results-dropdown"></div>
+                </div>
+                <div id="voice-feedback" class="voice-feedback" aria-live="polite">
+                    <span id="voice-status"></span>
+                    <span id="voice-transcript"></span>
+                    <span id="voice-answer"></span>
+                    <button type="button" id="voice-replay" class="voice-replay" hidden>🔊 Phát lại</button>
                 </div>
 
                 <!-- Region Filter Tabs -->
@@ -146,6 +155,7 @@
 
     <!-- Scripts -->
     <script src="provinces.js?v=2"></script>
+    <script src="voice-config.js?v=1"></script>
     <script src="app.js?v=2"></script>
 </body>
 </html>

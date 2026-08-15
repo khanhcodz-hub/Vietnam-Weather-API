@@ -7,11 +7,18 @@
 // Change this single value after deploying the Flask service. GitHub Pages
 // cannot host the Python backend itself, so it needs the public backend URL.
 const API_BASE_URL = 'https://vietnam-weather-api.onrender.com';
+// Optional local voice service. Keep empty on GitHub Pages until a Whisper/
+// Edge TTS service is deployed; local development can set window.VOICE_API_URL.
+const VOICE_API_URL = (typeof window !== 'undefined' && window.VOICE_API_URL) || '';
 
 let currentSelectedProvince = null;
 let favoriteProvinces = [];
 let activeRegionFilter = 'all';
 let weatherDataCache = new Map();
+let voiceRecorder = null;
+let voiceChunks = [];
+let voiceAudio = null;
+let voiceAnswerText = '';
 
 function getProvincesList() {
     if (typeof window !== 'undefined' && window.VIETNAM_PROVINCES) {
@@ -117,6 +124,170 @@ function getThemeClass(code, isDay) {
     if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return 'theme-rain';
     if (code >= 95) return 'theme-thunder';
     return 'theme-clouds';
+}
+
+function normalizeVoiceText(value) {
+    return String(value || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/gi, 'd')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s-]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function findProvinceFromVoiceText(text) {
+    const normalized = normalizeVoiceText(text);
+    if (!normalized) return null;
+
+    const aliases = {
+        'ha noi': 'ha-noi', 'hanoi': 'ha-noi',
+        'tp hcm': 'tp-hcm', 'tphcm': 'tp-hcm', 'ho chi minh': 'tp-hcm',
+        'thanh pho ho chi minh': 'tp-hcm', 'sai gon': 'tp-hcm',
+        'da nang': 'da-nang', 'hai phong': 'hai-phong',
+        'can tho': 'can-tho', 'da lat': 'lam-dong', 'nha trang': 'khanh-hoa',
+        'hue': 'thua-thien-hue', 'phu quoc': 'kien-giang'
+    };
+    const aliasMatches = Object.keys(aliases)
+        .sort((a, b) => b.length - a.length)
+        .find(alias => normalized.includes(alias));
+    const provinces = getProvincesList();
+    const id = aliasMatches ? aliases[aliasMatches] : provinces
+        .map(province => ({ province, name: normalizeVoiceText(province.name) }))
+        .sort((a, b) => b.name.length - a.name.length)
+        .find(item => item.name && normalized.includes(item.name))?.province.id;
+    return provinces.find(province => province.id === id) || null;
+}
+
+function setVoiceStatus(message, state = '') {
+    const status = document.getElementById('voice-status');
+    const button = document.getElementById('voice-button');
+    if (status) status.textContent = message;
+    if (button) button.classList.toggle('is-recording', state === 'recording');
+}
+
+function setVoiceFeedback(transcript = '', answer = '') {
+    const transcriptNode = document.getElementById('voice-transcript');
+    const answerNode = document.getElementById('voice-answer');
+    if (transcriptNode) transcriptNode.textContent = transcript ? `Bạn nói: ${transcript}` : '';
+    if (answerNode) answerNode.textContent = answer;
+}
+
+function buildWeatherVoiceAnswer(province, data) {
+    const current = data && data.current;
+    if (!current || typeof current.temperature_2m !== 'number') {
+        throw new Error('Dữ liệu thời tiết không đầy đủ.');
+    }
+    const parts = [`Hiện tại ở ${province.name}, nhiệt độ là ${Math.round(current.temperature_2m)} độ C`];
+    if (typeof current.relative_humidity_2m === 'number') parts.push(`độ ẩm ${Math.round(current.relative_humidity_2m)}%`);
+    if (typeof current.weather_code === 'number') parts.push(`trạng thái ${getWmoText(current.weather_code).toLowerCase()}`);
+    return `${parts.join(', ')}.`;
+}
+
+async function requestVoiceTts(text) {
+    if (!VOICE_API_URL) throw new Error('Voice service chưa được cấu hình.');
+    const response = await fetch(`${VOICE_API_URL.replace(/\/$/, '')}/api/tts`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text })
+    });
+    if (!response.ok) throw new Error(`TTS HTTP ${response.status}`);
+    return response.blob();
+}
+
+async function speakVoiceAnswer(text) {
+    const replay = document.getElementById('voice-replay');
+    if (replay) replay.hidden = false;
+    voiceAnswerText = text;
+    const audioBlob = await requestVoiceTts(text);
+    if (voiceAudio) voiceAudio.pause();
+    voiceAudio = new Audio(URL.createObjectURL(audioBlob));
+    await voiceAudio.play();
+}
+
+async function handleVoiceRecording(blob) {
+    if (!VOICE_API_URL) {
+        setVoiceStatus('Voice service chưa cấu hình (xem hướng dẫn local).');
+        return;
+    }
+    setVoiceStatus('⏳ Đang xử lý...');
+    try {
+        const form = new FormData();
+        form.append('audio', blob, 'weather-question.webm');
+        const response = await fetch(`${VOICE_API_URL.replace(/\/$/, '')}/api/transcribe`, { method: 'POST', body: form });
+        const payload = await response.json();
+        if (!response.ok || !payload.text) throw new Error(payload.error || `Whisper HTTP ${response.status}`);
+        setVoiceFeedback(payload.text);
+        const province = findProvinceFromVoiceText(payload.text);
+        if (!province) {
+            setVoiceStatus('Bạn muốn hỏi thời tiết ở tỉnh hoặc thành phố nào?');
+            return;
+        }
+        setVoiceStatus(`Đang lấy thời tiết ${province.name}...`);
+        await loadProvinceWeather(province);
+        const data = await fetchWeatherData(province.id);
+        const answer = buildWeatherVoiceAnswer(province, data);
+        setVoiceFeedback(payload.text, answer);
+        setVoiceStatus('Đã có câu trả lời.');
+        try {
+            await speakVoiceAnswer(answer);
+        } catch (ttsError) {
+            console.error(ttsError);
+            setVoiceStatus('Đã hiển thị kết quả; không thể phát âm thanh.');
+        }
+    } catch (error) {
+        console.error(error);
+        setVoiceStatus(`Không thể xử lý giọng nói: ${error.message}`);
+    }
+}
+
+async function startVoiceRecording() {
+    if (!navigator.mediaDevices || !window.MediaRecorder) {
+        setVoiceStatus('Trình duyệt không hỗ trợ microphone.');
+        return;
+    }
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        voiceChunks = [];
+        const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '';
+        const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+        voiceRecorder = recorder;
+        recorder.addEventListener('dataavailable', event => { if (event.data.size) voiceChunks.push(event.data); });
+        recorder.addEventListener('stop', async () => {
+            stream.getTracks().forEach(track => track.stop());
+            const blob = new Blob(voiceChunks, { type: recorder.mimeType || 'audio/webm' });
+            voiceRecorder = null;
+            if (!blob.size) { setVoiceStatus('Không thu được âm thanh.'); return; }
+            await handleVoiceRecording(blob);
+        }, { once: true });
+        recorder.start();
+        setVoiceFeedback('', '');
+        setVoiceStatus('🔴 Đang nghe...', 'recording');
+    } catch (error) {
+        setVoiceStatus(error.name === 'NotAllowedError' ? 'Microphone đã bị từ chối.' : 'Không thể mở microphone.');
+    }
+}
+
+function stopVoiceRecording() {
+    if (voiceRecorder && voiceRecorder.state === 'recording') {
+        voiceRecorder.stop();
+        setVoiceStatus('⏳ Đang xử lý...');
+    }
+}
+
+function setupVoiceAssistant() {
+    const button = document.getElementById('voice-button');
+    const replay = document.getElementById('voice-replay');
+    if (!button) return;
+    button.addEventListener('click', () => {
+        if (voiceRecorder && voiceRecorder.state === 'recording') stopVoiceRecording();
+        else startVoiceRecording();
+    });
+    if (replay) replay.addEventListener('click', async () => {
+        if (!voiceAnswerText) return;
+        try { await speakVoiceAnswer(voiceAnswerText); }
+        catch (error) { setVoiceStatus('Không thể phát lại câu trả lời.'); }
+    });
 }
 
 // Fetch real weather through Flask; SQLite caching belongs exclusively to the backend.
@@ -572,6 +743,7 @@ async function initApp() {
     currentSelectedProvince = provinces[0] || { id: "ha-noi", name: "Hà Nội", region: "bac-bo", lat: 21.0285, lon: 105.8542 };
 
     setupSearchAutocomplete();
+    setupVoiceAssistant();
     setupRegionFilters();
     renderFavoritesList();
     renderProvincesOverview();

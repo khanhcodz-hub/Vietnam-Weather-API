@@ -91,3 +91,29 @@ Benchmark gọi Open-Meteo trực tiếp 100 lần cho phần **WITHOUT cache**,
 làm ấm và đo 100 cache hit bằng cùng `requests-cache`/SQLite cho phần
 **WITH cache**. Mỗi request có timeout 10 giây; số thành công, thất bại, tổng
 thời gian, trung bình và tốc độ cải thiện đều được in ra.
+
+## AI Voice Weather Assistant
+
+Giao diện có nút microphone cạnh ô tìm kiếm. Voice pipeline dùng audio thật:
+
+```text
+Microphone → Whisper STT → nhận diện tỉnh → Render Weather API → câu trả lời tiếng Việt → Edge TTS → speaker
+```
+
+Voice service nằm trong `voice_backend/` và không thay thế Weather API hiện tại.
+Nó cung cấp `POST /api/transcribe` (faster-whisper) và `POST /api/tts`
+(Edge TTS, giọng `vi-VN-HoaiMyNeural`). Chạy local:
+
+```powershell
+python -m venv .voice-venv
+.\.voice-venv\Scripts\Activate.ps1
+pip install -r voice_backend/requirements.txt
+python voice_backend/app.py
+```
+
+Sau đó đặt `window.VOICE_API_URL = 'http://127.0.0.1:8100'` trong
+`voice-config.js`. Frontend GitHub Pages để trống giá trị này cho đến khi có
+voice service HTTPS riêng. Whisper model mặc định là `tiny` và được tải ở lần
+STT đầu tiên; đặt `WHISPER_MODEL=small` nếu máy đủ mạnh. Microphone/Whisper/TTS
+không dùng dữ liệu giả. Nếu người dùng từ chối microphone, không nói tên tỉnh,
+API lỗi hoặc TTS lỗi, giao diện hiển thị thông báo và không làm website crash.
