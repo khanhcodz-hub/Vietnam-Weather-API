@@ -4,6 +4,10 @@
  */
 
 // State Management
+// Change this single value after deploying the Flask service. GitHub Pages
+// cannot host the Python backend itself, so it needs the public backend URL.
+const API_BASE_URL = 'http://127.0.0.1:8000';
+
 let currentSelectedProvince = null;
 let favoriteProvinces = [];
 let activeRegionFilter = 'all';
@@ -115,85 +119,15 @@ function getThemeClass(code, isDay) {
     return 'theme-clouds';
 }
 
-// Synthetic Realistic Weather Generator
-function generateFallbackWeather(lat, lon) {
-    const hour = new Date().getHours();
-    const isDay = hour >= 6 && hour < 18;
-    const baseTemp = Math.round(34 - (lat - 10) * 0.5);
-    const temp = baseTemp;
-    const weatherCode = (lat > 20 && Math.random() > 0.6) ? 2 : (Math.random() > 0.7 ? 61 : 0);
-
-    const hourlyTime = [];
-    const hourlyTemp = [];
-    const hourlyPop = [];
-    const hourlyCode = [];
-    const now = new Date();
-
-    for (let i = 0; i < 24; i++) {
-        const d = new Date(now.getTime() + i * 3600000);
-        hourlyTime.push(d.toISOString());
-        const h = d.getHours();
-        hourlyTemp.push(Math.round(baseTemp + Math.sin(((h - 9) / 12) * Math.PI) * 4));
-        hourlyPop.push(h > 13 && h < 17 ? 35 : 10);
-        hourlyCode.push(h > 13 && h < 17 ? 61 : weatherCode);
-    }
-
-    const dailyTime = [];
-    const dailyMax = [];
-    const dailyMin = [];
-    const dailyCode = [];
-    const sunrise = [];
-    const sunset = [];
-
-    for (let i = 0; i < 7; i++) {
-        const d = new Date(now.getTime() + i * 86400000);
-        const dateStr = d.toISOString().split('T')[0];
-        dailyTime.push(dateStr);
-        dailyMax.push(baseTemp + 3);
-        dailyMin.push(baseTemp - 4);
-        dailyCode.push(i % 3 === 0 ? 61 : (i % 2 === 0 ? 2 : 0));
-        sunrise.push(`${dateStr}T05:45`);
-        sunset.push(`${dateStr}T18:15`);
-    }
-
-    return {
-        current: {
-            temperature_2m: temp,
-            apparent_temperature: temp + 3,
-            relative_humidity_2m: 80,
-            is_day: isDay ? 1 : 0,
-            weather_code: weatherCode,
-            surface_pressure: 1012,
-            wind_speed_10m: 10,
-            uv_index: isDay ? 7.0 : 0
-        },
-        hourly: {
-            time: hourlyTime,
-            temperature_2m: hourlyTemp,
-            precipitation_probability: hourlyPop,
-            weather_code: hourlyCode
-        },
-        daily: {
-            time: dailyTime,
-            temperature_2m_max: dailyMax,
-            temperature_2m_min: dailyMin,
-            weather_code: dailyCode,
-            sunrise: sunrise,
-            sunset: sunset,
-            uv_index_max: [7, 8, 6, 7, 8, 7, 6]
-        }
-    };
-}
-
-// Fetch Weather Data with Ultra Fast Fallback
-async function fetchWeatherData(lat, lon) {
-    const cacheKey = `${lat.toFixed(2)}_${lon.toFixed(2)}`;
+// Fetch real weather through Flask; SQLite caching belongs exclusively to the backend.
+async function fetchWeatherData(provinceId) {
+    const cacheKey = provinceId;
     const cached = weatherDataCache.get(cacheKey);
     if (cached && (Date.now() - cached.timestamp < 600000)) {
         return cached.data;
     }
 
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,surface_pressure,wind_speed_10m,wind_direction_10m,uv_index&hourly=temperature_2m,precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max&timezone=Asia%2FBangkok`;
+    const url = `${API_BASE_URL}/api/weather?province=${encodeURIComponent(provinceId)}`;
 
     try {
         const controller = new AbortController();
@@ -202,14 +136,13 @@ async function fetchWeatherData(lat, lon) {
         const response = await fetch(url, { signal: controller.signal });
         clearTimeout(timeoutId);
 
-        if (!response.ok) throw new Error("HTTP " + response.status);
-        const data = await response.json();
+        const payload = await response.json();
+        if (!response.ok || !payload.success) throw new Error(payload.error || `HTTP ${response.status}`);
+        const data = payload.data;
         weatherDataCache.set(cacheKey, { timestamp: Date.now(), data });
         return data;
     } catch (err) {
-        const fallback = generateFallbackWeather(lat, lon);
-        weatherDataCache.set(cacheKey, { timestamp: Date.now(), data: fallback });
-        return fallback;
+        throw new Error(`Không thể tải dữ liệu thời tiết: ${err.message}`);
     }
 }
 
@@ -223,14 +156,18 @@ async function loadProvinceWeather(province) {
         card.classList.toggle('active-selected', card.dataset.id === province.id);
     });
 
-    const data = await fetchWeatherData(province.lat, province.lon);
-    renderHeroWeather(data, province);
-    renderHourlyForecast(data.hourly);
-    renderMetricsGrid(data.current, data.daily);
-    renderDailyForecast(data.daily);
-
-    const theme = getThemeClass(data.current.weather_code, data.current.is_day);
-    document.body.className = theme;
+    try {
+        const data = await fetchWeatherData(province.id);
+        renderHeroWeather(data, province);
+        renderHourlyForecast(data.hourly, data.current);
+        renderMetricsGrid(data.current, data.daily);
+        renderDailyForecast(data.daily);
+        document.body.className = getThemeClass(data.current.weather_code, data.current.is_day);
+    } catch (error) {
+        console.error(error);
+        const container = document.getElementById('hero-weather-container');
+        if (container) container.innerHTML = `<div class="glass-card hero-weather-card"><p>${error.message}</p></div>`;
+    }
 }
 
 // Render Hero Section
@@ -296,21 +233,42 @@ function renderHeroWeather(data, province) {
 }
 
 // Render Hourly Forecast Slider
-function renderHourlyForecast(hourly) {
+function renderHourlyForecast(hourly, current) {
     const hourlyScroll = document.getElementById('hourly-scroll-list');
     if (!hourlyScroll) return;
 
-    let html = '';
-    for (let i = 0; i < 24 && i < hourly.time.length; i++) {
+    // `hourly` begins at midnight, whereas `current` is Open-Meteo's latest
+    // observation/model update. Render it separately so “Bây giờ” is accurate.
+    const currentTime = new Date(current.time);
+    const currentHourIndex = hourly.time.findIndex(time => new Date(time) >= currentTime);
+    const nextHourIndex = currentHourIndex === -1 ? 0 : currentHourIndex + 1;
+    const currentHourlyIndex = currentHourIndex === -1
+        ? 0
+        : (new Date(hourly.time[currentHourIndex]).getTime() === currentTime.getTime()
+            ? currentHourIndex
+            : Math.max(0, currentHourIndex - 1));
+    const currentPop = hourly.precipitation_probability
+        ? hourly.precipitation_probability[currentHourlyIndex]
+        : 0;
+
+    let html = `
+        <div class="hourly-card active">
+            <span class="hourly-time">Bây giờ</span>
+            <div class="hourly-icon">${getWeatherIcon(current.weather_code, current.is_day)}</div>
+            <span class="hourly-temp">${Math.round(current.temperature_2m)}°C</span>
+            ${currentPop > 10 ? `<span class="hourly-pop">💧${currentPop}%</span>` : ''}
+        </div>
+    `;
+
+    for (let i = nextHourIndex; i < hourly.time.length && i < nextHourIndex + 23; i++) {
         const timeStr = new Date(hourly.time[i]).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
         const temp = Math.round(hourly.temperature_2m[i]);
         const code = hourly.weather_code[i];
         const pop = hourly.precipitation_probability ? hourly.precipitation_probability[i] : 0;
-        const isActive = i === 0 ? 'active' : '';
 
         html += `
-            <div class="hourly-card ${isActive}">
-                <span class="hourly-time">${i === 0 ? 'Bây giờ' : timeStr}</span>
+            <div class="hourly-card">
+                <span class="hourly-time">${timeStr}</span>
                 <div class="hourly-icon">${getWeatherIcon(code, 1)}</div>
                 <span class="hourly-temp">${temp}°C</span>
                 ${pop > 10 ? `<span class="hourly-pop">💧${pop}%</span>` : ''}
